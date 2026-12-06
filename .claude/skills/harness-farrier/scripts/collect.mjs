@@ -58,12 +58,69 @@ for (const k of Object.keys(dotFolders)) if (dotFolders[k].length > 40) dotFolde
 // the model confirms by opening a sample.
 const TEST_PATH = /(^|[/._-])(tests?|specs?|checks?|__tests__|e2e|integration[_-]?tests?)([/._-]|$)|[a-z0-9](Test|Tests|Spec|IT)\.[a-z]+$/;
 const isTest = (f) => TEST_PATH.test(f) && !/\.(md|txt|json|ya?ml|snap|png|jpe?g|svg|lock)$/i.test(f);
-const codeLike = (f) => !/\.(md|mdx|txt|json|ya?ml|toml|lock|png|jpe?g|gif|svg|webp|ico|woff2?|ttf|otf|mp3|mp4|pdf|csv|xml|html?|css|scss|map|snap|env|ini|cfg|conf)$/i.test(f) && extname(f) !== '';
+const codeLike = (f) => !/\.(md|mdx|rst|adoc|txt|json|ya?ml|toml|lock|png|jpe?g|gif|svg|webp|ico|woff2?|ttf|otf|mp3|mp4|pdf|csv|xml|html?|css|scss|map|snap|env|ini|cfg|conf)$/i.test(f) && extname(f) !== '';
+
+// Test files by naming convention, per top folder: exact counts the report can quote ("22 test_*.py under tests/").
+const TEST_NAME = [['test_*', /^test_[^/]+\.\w+$/], ['*_test.*', /_test\.\w+$/], ['*.test.*', /\.test\.\w+$/], ['*.spec.*', /\.spec\.\w+$/], ['*Test(s).*', /[a-z0-9]Tests?\.\w+$/], ['*_spec.*', /_spec\.\w+$/]];
+const testFilesByName = {};
+for (const f of own) {
+  if (AGENT_PKG.test(f) || !codeLike(f)) continue;
+  const name = basename(f); const hit = TEST_NAME.find(([, re]) => re.test(name)); if (!hit) continue;
+  const pat = hit[0].endsWith('.*') ? hit[0].slice(0, -2) + extname(f) : hit[0] + extname(f);
+  const key = `${pat} in ${f.includes('/') ? f.split('/')[0] + '/' : '(root)'}`;
+  testFilesByName[key] = (testFilesByName[key] ?? 0) + 1;
+}
+
+// Source files (not tests) by extension: the number to quote, instead of a mixed "code files" total.
+const sourceFilesByExt = {};
+for (const f of own) { if (AGENT_PKG.test(f) || !codeLike(f) || isTest(f) || TEST_NAME.some(([, re]) => re.test(basename(f)))) continue; const e = extname(f); sourceFilesByExt[e] = (sourceFilesByExt[e] ?? 0) + 1; }
+
+// Markers that silence a checker or narrow a test run. Counting them by hand goes wrong; this is exact.
+// A marker list, not ecosystem knowledge: each entry is a literal string some tool honours.
+const MARKERS = {
+  suppression: [['# type: ignore[code]', /#\s*type:\s*ignore\[/], ['# type: ignore (bare)', /#\s*type:\s*ignore(?!\[)/], ['# noqa', /#\s*noqa/], ['# pylint: disable', /#\s*pylint:\s*disable/], ['# pyright: ignore', /#\s*pyright:\s*ignore/],
+    ['@ts-ignore', /@ts-ignore/], ['@ts-expect-error', /@ts-expect-error/], ['@ts-nocheck', /@ts-nocheck/], ['eslint-disable', /eslint-disable/], ['biome-ignore', /biome-ignore/],
+    ['//nolint', /\/\/\s*nolint/], ['#[allow(', /#!?\[allow\(/], ['@SuppressWarnings', /@SuppressWarnings/], ['@Suppress(', /@Suppress\(/], ['swiftlint:disable', /swiftlint:disable/], ['rubocop:disable', /rubocop:disable/], ['phpcs:ignore', /phpcs:ignore/], ['NOLINT (C/C++)', /\bNOLINT/]],
+  focus: [['.only(', /\b(it|test|describe|context)\.only\(/], ['fit/fdescribe(', /\b(fit|fdescribe|fcontext)\(/], ['@focus / :focus', /@focus\b|\bfocus:\s*true/]],
+  skip: [['.skip(', /\b(it|test|describe|context)\.skip\(|\bxit\(|\bxdescribe\(/], ['pytest skip/xfail', /pytest\.mark\.(skip|skipif|xfail)|pytest\.skip\(|importorskip\(/], ['unittest skip', /@unittest\.skip|self\.skipTest\(/],
+    ['t.Skip', /\bt\.Skip(f|Now)?\(/], ['#[ignore]', /#\[ignore\b/], ['@Disabled/@Ignore', /@(Disabled|Ignore)\b/], ['ExUnit @tag :skip', /@tag\s+:skip|@moduletag\s+:skip/], ['RSpec skip/pending', /^\s*(skip|pending)\b|\bxit\b/]],
+};
+const markers = {};
+const textFiles = own.filter((f) => codeLike(f) && !AGENT_PKG.test(f));
+for (const [kind, list] of Object.entries(MARKERS)) {
+  markers[kind] = {};
+  for (const [label, re] of list) {
+    const hits = [];
+    for (const f of textFiles) {
+      const t = read(f, 1_000_000); if (!t || !re.test(t)) continue;
+      t.split('\n').forEach((l, i) => { if (re.test(l)) hits.push({ file: f, line: i + 1, test: isTest(f) || TEST_NAME.some(([, r]) => r.test(basename(f))) }); });
+    }
+    if (hits.length) markers[kind][label] = { total: hits.length, inTests: hits.filter((h) => h.test).length, files: new Set(hits.map((h) => h.file)).size, sample: hits.slice(0, 12).map((h) => `${h.file}:${h.line}`) };
+  }
+}
+
+// CI triggers as written: events, branch filters and the paths a change can touch without running the workflow.
+const workflows = own.filter((f) => /^\.github\/workflows\/[^/]+\.ya?ml$/.test(f)).map((f) => {
+  const lines = (read(f) ?? '').split('\n');
+  const start = lines.findIndex((l) => /^['"]?on['"]?:/.test(l));
+  const inline = start >= 0 ? lines[start].replace(/^['"]?on['"]?:\s*/, '').trim() : '';
+  const block = [];
+  if (start >= 0) for (let i = start + 1; i < lines.length && (/^\s/.test(lines[i]) || /^-/.test(lines[i]) || lines[i].trim() === ''); i++) block.push(lines[i]);
+  const events = inline ? inline.replace(/[[\]]/g, '').split(/[, ]+/).filter(Boolean)
+    : [...new Set(block.map((l) => l.match(/^(?:\s{2}|\s{4})?([a-z_]+):/)?.[1] ?? l.match(/^-\s*([a-z_]+)\s*$/)?.[1]).filter((e) => e && !['branches', 'tags', 'paths', 'types', 'inputs', 'cron'].includes(e)))];
+  const filter = (key) => { const out = []; block.forEach((l, i) => { const m = l.match(new RegExp(`^\\s+${key}:\\s*(.*)$`)); if (!m) return;
+    if (m[1].startsWith('[')) out.push(...m[1].replace(/[[\]'"]/g, '').split(',').map((x) => x.trim()).filter(Boolean));
+    else for (let j = i + 1; j < block.length && /^\s*-\s/.test(block[j]); j++) out.push(block[j].replace(/^\s*-\s*/, '').replace(/['"]/g, '').trim()); }); return [...new Set(out)]; };
+  return { file: f, events, branches: filter('branches'), tags: filter('tags'), pathsIgnore: filter('paths-ignore'), paths: filter('paths'),
+    swallowsFailure: lines.map((l, i) => (/\|\|\s*true\b|continue-on-error:\s*true/.test(l) ? `${f}:${i + 1}` : null)).filter(Boolean) };
+});
 
 // ── Git: who works here and where ──
 const gitInfo = { inGit, branch: null, authors90d: 0, commits30d: 0, commits90d: 0, activeZones: [] };
 if (inGit) {
   gitInfo.branch = tryGit(['rev-parse', '--abbrev-ref', 'HEAD']).trim() || null;
+  gitInfo.shallow = tryGit(['rev-parse', '--is-shallow-repository']).trim() === 'true';
+  gitInfo.commitsTotal = Number(tryGit(['rev-list', '--count', 'HEAD']).trim()) || 0;
   gitInfo.authors90d = new Set(tryGit(['log', '--since=90 days ago', '--format=%ae']).split('\n').filter(Boolean)).size;
   gitInfo.commits30d = Number(tryGit(['rev-list', '--count', '--since=30 days ago', 'HEAD']).trim()) || 0;
   gitInfo.commits90d = Number(tryGit(['rev-list', '--count', '--since=90 days ago', 'HEAD']).trim()) || 0;
@@ -224,9 +281,11 @@ const facts = {
   schema: 2,
   repo: { name: basename(root), scan: inGit ? 'git: tracked + untracked, .gitignore respected' : 'directory walk (not a git work tree)', files: files.length,
     countsBasis: 'codeFiles/testLikeFiles exclude vendored and generated trees, agent skill packages and non-code extensions (md, json, yaml, images…). Quote this basis with any count.' },
-  shape: { extensions, rootFiles, dotFolders, codeFiles: own.filter((f) => codeLike(f) && !isTest(f) && !AGENT_PKG.test(f)).length, testLikeFiles: own.filter((f) => codeLike(f) && isTest(f)).length, testLikeSample: own.filter((f) => codeLike(f) && isTest(f)).slice(0, 15) },
+  shape: { extensions, rootFiles, dotFolders, testFilesByName, sourceFilesByExt, codeFiles: own.filter((f) => codeLike(f) && !isTest(f) && !AGENT_PKG.test(f)).length, testLikeFiles: own.filter((f) => codeLike(f) && isTest(f)).length, testLikeSample: own.filter((f) => codeLike(f) && isTest(f)).slice(0, 15) },
   git: gitInfo,
   projectDocs,
+  markers,
+  ci: { workflows },
   instructions: { rootLevel: instructions, nested: nestedInstructions.slice(0, 60), nestedCount: nestedInstructions.length },
   context: { alwaysLoadedTokensEst: alwaysLoaded, skills: { count: skills.length, noFrontmatter: skills.filter((s) => !s.hasFrontmatter).map((s) => s.file), shortDescription: skills.filter((s) => s.descriptionChars < 60).map((s) => s.file), duplicates: Object.entries(byName).filter(([, v]) => v.length > 1) } },
   agentConfig,

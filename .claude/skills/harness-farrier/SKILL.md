@@ -24,10 +24,11 @@ The split is deliberate:
 ## Rules
 
 - **Read-only.** Do not edit, install, build or run the audited project's tests unless the user asks. Never run anything its brief forbids.
-- **No network**, with two exceptions: settling a doubt (for example, a settings schema) and the skills.sh search in step 6. If you cannot reach the network, report the doubt instead of failing the check, and skip the search.
+- **No network**, with two exceptions: settling a doubt (for example, a settings schema) and the skills.sh search in step 5. If you cannot reach the network, report the doubt instead of failing the check, and skip the search.
 - **Secrets:** file, line and provider only. Never the value.
 - **No evidence, no verdict.**
 - **The user's language.** This skill is written in English; the report is not. Write every sentence, heading and label in the language the user writes to you in, including the scorer's headings and level names (keep check ids, commands, paths and numbers as they are). If you cannot tell, use the language of the project's README.
+- **The project's language for what it will commit.** Text you propose to put in the repository (an AGENTS.md section, a PR template, a comment) is written in the language of the project's own docs, even when the report is in another language.
 - **Plain words.** The summary and the roadmap are for someone who may not know what a harness is. Short sentences, no jargon without a gloss, say what to do and why it matters.
 
 ## Steps
@@ -46,8 +47,11 @@ node <skill>/scripts/collect.mjs <repo> --out <scratch>/harness-facts.json
 
 What the facts give you:
 
-- **`shape`**: extension counts, root files, every root dot-folder and its files, and a path-based count of test-like files. From the names you can tell the stack, package managers, lockfiles, linters, CI, hooks and devcontainers. The script deliberately does not classify any of it.
-- **`git`**: contributors, commit counts, and `activeZones` (where the work actually happens, with code and test-like counts and top-level files). Judge those zones.
+- **`shape`**: extension counts, root files, every root dot-folder and its files, a path-based count of test-like files, and `testFilesByName`: exact counts by naming convention per top folder (`test_*.py in tests/: 22`). Quote these when you give a number of test files. From the names you can tell the stack, package managers, lockfiles, linters, CI, hooks and devcontainers. The script deliberately does not classify any of it.
+- **`sourceFilesByExt`** (in `shape`): non-test source files by extension. Quote this, never a mixed "code files" total.
+- **`markers`**: exact counts of checker suppressions (`# type: ignore` bare and with a code, `@ts-ignore`, `//nolint`, `#[allow(`…), focused tests (`.only(`, `fit(`) and skipped tests (`.skip(`, `pytest.mark.skip`, `t.Skip`, `#[ignore]`…), each with how many sit in test files and a `file:line` sample. Quote these numbers; open the samples before judging.
+- **`ci.workflows`**: for each workflow, its trigger events, branch and tag filters, `paths-ignore` (what a PR can change without running it) and lines that swallow a failure. Never write "every PR runs X" if `paths-ignore` says otherwise.
+- **`git`**: contributors, commit counts, whether the clone is shallow (then history-based claims are partial: say so instead of counting commits), and `activeZones` (where the work actually happens, with code and test-like counts and top-level files). Judge those zones.
 - **`projectDocs`**: AI-use policies, contribution, release and security docs. Read them all: a project that restricts AI agents changes what every fix may propose.
 - **`instructions`**: for each root-level brief, its size, tokens, imports, commands it quotes and references that do not exist. Also the nested briefs.
 - **`context`**: always-loaded token estimate with its breakdown, and the state of the skills.
@@ -114,8 +118,10 @@ The scorer replays the steps in order and prints the score and level each one re
 
 Before scoring, reopen the evidence of every `fail` and `warn`, and of every `pass` that rests on a count or a line.
 - **Lines:** take each `file:line` from `grep -n` or a numbered read, never from memory.
-- **Counts:** each number comes from a command whose output you saw (`git ls-files … | wc -l`, `grep -c`). Say what was counted ("62 `*_test.exs` under `test/`"). If parts of a breakdown do not add up to the total, fix them or drop the breakdown.
+- **Fewer numbers.** Quote a number only when the verdict depends on it. "The suite runs on every PR across Linux, macOS and Windows" needs no count; "22 test files" does not make a pass stronger. Every number you keep must be exact.
+- **Counts:** each number comes from the facts file or from a command whose output you saw (`git ls-files … | wc -l`, `grep -c`). Say what was counted ("62 `*_test.exs` under `test/`"). If parts of a breakdown do not add up to the total, fix them or drop the breakdown.
 - **Existence:** a file you call tracked must be in `git ls-files`.
+- **What the repo cannot show.** Branch protection, protected environments, required reviews and repository secrets live on the server. Never state them as fact: write "if `publish` is a protected environment…" and list them under Limits.
 - **Modules:** count them from the workspace declaration (members list, workspace file), not from folders.
 
 The `plain` sentences, `strengths` and roadmap `how` are claims too: they must say exactly what the evidence says, with the same numbers.

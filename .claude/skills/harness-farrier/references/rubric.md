@@ -48,7 +48,7 @@ Ground rules:
 - warn: only one of the two, vague rules ("be careful"), or rules only in one agent's file while `agentsAddressed` lists others.
 - Quote each rule you counted (`file:line`), so the count can be checked.
 - fail: none.
-- na: a pure library with no deploy and no data.
+- na: only when the project publishes nothing (no release tags, no registry package, no deploy) and touches no data. A library released by tags or to a registry ships: judge its release rules, not na.
 
 **`intent.map`**: the agent can find its way.
 - pass: the brief routes to docs per area, nested briefs cover the active zones, or there is a structure section or tree.
@@ -63,7 +63,7 @@ Ground rules:
 - warn: 6,000–15,000, or a brief with wall-of-text lines (`longestLine` > 1,500 characters).
 - fail: > 15,000.
 
-**`context.links`**: paths the briefs cite exist. First drop from `brokenRefs` the web routes (`/blog/[slug]`), other repositories (`org/repo`) and paths the brief places elsewhere.
+**`context.links`**: paths the briefs cite exist. With no brief, `na` (the Context cap already accounts for it). First drop from `brokenRefs` the web routes (`/blog/[slug]`), other repositories (`org/repo`) and paths the brief places elsewhere.
 - pass: 0 real broken references.
 - warn: 1–3.
 - fail: more than 3.
@@ -95,9 +95,10 @@ Ground rules:
 - If unsure about a key, check the official schema (Claude Code: `https://json.schemastore.org/claude-code-settings.json`) before failing it.
 
 **`permissions.policy`**: a versioned permission policy that holds.
-- pass: `allow` covers the verify commands and `deny` covers what is dangerous (production deploys, force pushes, package publishing, reading `.env`), and the critical denies have no open gap or are backed by a hook or a server-side barrier. Codex and OpenCode have their own equivalents.
+- pass: `allow` covers the verify commands and `deny` covers what is dangerous (production deploys, force pushes, tag pushes that release, package publishing, reading `.env`), and the critical denies have no open gap or are backed by a hook or a server-side barrier. Codex and OpenCode have their own equivalents.
 - warn: only one side; or `permissions.gaps` leave a critical action open with nothing behind it (quote the bypass, e.g. `git push origin main --force` against `Bash(git push --force:*)`); or the verify commands the brief quotes are not allowed (`quotedCommandsNotAllowed`, ignoring the ones the brief forbids).
 - fail: nothing versioned.
+- A proposed policy must not block normal work: never deny `git push` as a whole (contributors push branches to open PRs); deny force and tag pushes, or put `git push` under `ask`.
 - A deny only binds the agent whose config holds it (`enforcedFor` vs `agentsAddressed`). Say which agents run unguarded.
 
 **`permissions.hooks`**: checks that run without the agent remembering to.
@@ -186,7 +187,7 @@ Ground rules:
 - fail: none, in a product with a UI or an API.
 - na: a library.
 
-**`verification.quality`**: the tests do not lie. Grep the test files with the focus/skip/tautology markers of the detected languages (`.only(`, `fit(`, `@pytest.mark.skip`, `t.Skip(`, `#[ignore]`, `@Disabled`, `expect(true).toBe(true)`, `assert True`…), plus suppression comments in code (`@ts-ignore`, `# type: ignore`, `#[allow(`, `//nolint`…). Open each hit: a string inside a testing tool's own fixtures is not a real `.only`.
+**`verification.quality`**: the tests do not lie. Start from `markers` (exact counts and samples for focus, skip and suppression markers); grep for anything it does not list, such as tautologies, with the markers of the detected languages (`.only(`, `fit(`, `@pytest.mark.skip`, `t.Skip(`, `#[ignore]`, `@Disabled`, `expect(true).toBe(true)`, `assert True`…), plus suppression comments in code (`@ts-ignore`, `# type: ignore`, `#[allow(`, `//nolint`…). Open each hit: a string inside a testing tool's own fixtures is not a real `.only`.
 - fail: a real focused test (only part of the suite runs), or tautologies in real tests.
 - warn: many skips without a reason, or heavy suppression (> 1 per 10 code files).
 - pass: clean.
@@ -220,7 +221,7 @@ Ground rules:
 - pass: deploys come from CI or a git integration with previews, and the production command is denied to the agent (deny rule or written rule).
 - warn: a git integration with no written rule.
 - fail: a local script deploys to production with no barrier.
-- na: nothing is deployed. For a published package, judge the publish command the same way.
+- na: only when nothing is deployed or published. A library released by pushing tags or publishing to a registry is judged on that path: who can cut a release, and what stops an agent from doing it.
 
 **`delivery.pr-template`**: a template that asks for evidence: what was verified, risk, how to roll back.
 - pass: there is one and it asks for evidence.
