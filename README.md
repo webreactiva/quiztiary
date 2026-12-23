@@ -187,7 +187,7 @@ No. They open a link or scan a QR code in the browser.
 Both. Show the panel's QR on the projector or share the link in the Zoom, Meet or Teams chat.
 
 **Can I deploy it in the cloud?**
-Yes. It is a Node server (Astro with the Node adapter and SQLite). Set `PUBLIC_URL` and run `npm start` wherever Node 24 runs. It is designed for one session at a time.
+Yes. It is a Node server (Astro with the Node adapter and SQLite). Set `PUBLIC_URL` and run `npm start` wherever Node 24 runs. In a container, also set `HOST=0.0.0.0` and point `DB_PATH` to a persistent volume, or each deploy starts with an empty database. It is designed for one session at a time.
 
 **Can I use another AI instead of Jev?**
 Yes. A judge is one file with a documented contract, and the setup skill can write it for you.
